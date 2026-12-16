@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rezervă o ședință</title>
+<meta name="theme-color" content="#0F766E">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#FFFFFF,#0E1312);--card:light-dark(#F6F6F3,#18201F);--ink:light-dark(#18181B,#ECEFEE);--mut:light-dark(#52525B,#A3ACAA);--line:light-dark(#E4E4E7,#2A3331);--acc:light-dark(#0F766E,#2DD4BF);--on:light-dark(#FFFFFF,#04201C);--soft:light-dark(#CCFBF1,#123B36);--softInk:light-dark(#115E59,#99F6E4);--warn:light-dark(#9A3412,#FDBA74);--warnBg:light-dark(#FFEDD5,#3A2412)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 Inter,system-ui,sans-serif}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+main{max-width:520px;margin:0 auto;padding:28px 16px 40px}
+h1{margin:4px 0 6px;font-size:26px;line-height:1.15;letter-spacing:-.02em}
+h2{margin:22px 0 10px;font-size:15px}
+.sub{font-size:13px;color:var(--mut)}
+.days{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+.day{border:1px solid var(--line);background:var(--bg);border-radius:12px;min-height:62px;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
+.day small{font-size:11px;color:var(--mut)}.day b{font-size:18px}
+.day.on{background:var(--acc);border-color:var(--acc);color:var(--on)}.day.on small{color:inherit}
+.slots{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.slot{min-height:54px;border-radius:12px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center}
+.slot small{font-size:11px;font-weight:500;opacity:.75}
+.slot.on{background:var(--acc);border-color:var(--acc);color:var(--on)}
+label{display:flex;flex-direction:column;gap:5px;font-size:13px;font-weight:500;color:var(--mut)}
+input{font-size:16px;min-height:48px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:10px 12px}
+.card{background:var(--card);border-radius:16px;padding:14px}
+.form{display:flex;flex-direction:column;gap:12px}
+.btn{width:100%;min-height:54px;border:0;border-radius:14px;background:var(--acc);color:var(--on);font-weight:700;font-size:16px;cursor:pointer;margin-top:16px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.o{background:var(--card);color:var(--ink)}
+.empty{background:var(--card);border-radius:14px;padding:16px;text-align:center;color:var(--mut)}
+.err{background:var(--warnBg);color:var(--warn);border-radius:12px;padding:12px;margin-top:12px;font-size:14px}
+.ok{background:var(--soft);color:var(--softInk);border-radius:16px;padding:20px}
+</style>
+</head>
+<body>
+<main id="app"><p class="sub">Se încarcă programul…</p></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2/dist/umd/supabase.js"></script>
+<script src="config.js"></script>
+<script>
+{
+const app=document.getElementById('app');
+const DOW=['Dum','Lun','Mar','Mie','Joi','Vin','Sâm'],DOWL=['duminică','luni','marți','miercuri','joi','vineri','sâmbătă'],MON=['ian','feb','mar','apr','mai','iun','iul','aug','sep','oct','nov','dec'];
+const pad=n=>String(n).padStart(2,'0'),ds=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const pd=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)},add=(s,n)=>{const d=pd(s);d.setDate(d.getDate()+n);return ds(d)};
+const m2=t=>{const[a,b]=String(t).split(':').map(Number);return a*60+(b||0)},t2=m=>pad(Math.floor(m/60))+':'+pad(m%60);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fd=s=>{const d=pd(s);return DOWL[d.getDay()]+', '+d.getDate()+' '+MON[d.getMonth()]};
+const slug=new URLSearchParams(location.search).get('a')||'';
+const SB=supabase.createClient(TD_CONFIG.url,TD_CONFIG.key);
+let T=null,busy=[],st={day:'',slot:'',err:'',done:null,sending:false};
+let me={name:'',phone:''};try{me=JSON.parse(localStorage.getItem('td.client'))||me}catch(e){}
+const today=ds(new Date()),from=add(today,1),to=add(today,21);
+function slotsOf(d){const x=T.hours[pd(d).getDay()],o=new Set();if(!x||!x.on)return [];for(const[f,t]of x.r)for(let m=m2(f);m+T.slot_min<=m2(t);m+=T.slot_min)o.add(t2(m));return [...o].sort()}
+const occ=(d,t)=>busy.filter(b=>b.slot_date===d&&Math.abs(m2(b.slot_time)-m2(t))<T.slot_min).length;
+const freeSlots=d=>slotsOf(d).filter(t=>occ(d,t)<T.capacity);
+async function load(){
+  if(!slug){app.innerHTML='<div class="empty">Linkul nu e complet. Cere-i antrenorului linkul de rezervare.</div>';return}
+  const [a,b]=await Promise.all([SB.rpc('public_trainer',{p_slug:slug}),SB.rpc('public_busy',{p_slug:slug,p_from:from,p_to:to})]);
+  if(a.error||b.error){app.innerHTML='<div class="empty">Nu am putut încărca programul. Verifică internetul și reîncarcă pagina.</div>';return}
+  if(!a.data||!a.data.length){app.innerHTML='<div class="empty">Linkul nu mai e valid. Cere-i antrenorului linkul nou.</div>';return}
+  T=a.data[0];busy=b.data||[];render();
+}
+const MSG={plin:'Ora tocmai s-a ocupat. Alege alta.',deja_rezervat:'Ai deja o rezervare la ora asta.',date_invalide:'Scrie numele și un număr de telefon valid.',zi_libera:'Antrenorul nu lucrează în ziua asta.',in_afara_programului:'Ora nu mai e în program. Alege alta.',ora_invalida:'Alege o oră validă.',antrenor_inexistent:'Linkul nu mai e valid.'};
+function render(){
+  if(st.done){app.innerHTML=`<div class="ok"><div class="sub" style="color:inherit">Rezervare trimisă</div><h1>${esc(fd(st.done.d))}, ora ${esc(st.done.t)}</h1><p style="margin:6px 0 0">Te așteaptă ${esc(T.name)}. Dacă nu mai poți ajunge, anunță cu cel puțin ${T.cancel_hours} ore înainte, altfel ședința se consumă din pachet.</p></div><button class="btn o" id="again">Rezervă încă o ședință</button>`;document.getElementById('again').onclick=()=>{st={day:'',slot:'',err:'',done:null};load()};return}
+  const days=[];for(let d=from;d<=to;d=add(d,1))if(freeSlots(d).length)days.push(d);
+  if(!days.includes(st.day))st.day=days[0]||'';
+  const sl=st.day?freeSlots(st.day):[];if(!sl.includes(st.slot))st.slot='';
+  app.innerHTML=`<div class="sub">Antrenor personal</div><h1>Rezervă o ședință cu ${esc(T.name)}</h1><div class="sub">Ședințe de ${T.slot_min} de minute</div>
+  <h2>Alege ziua</h2>${days.length?`<div class="days">${days.slice(0,15).map(d=>{const x=pd(d);return `<button class="day ${d===st.day?'on':''}" data-d="${d}" aria-pressed="${d===st.day}"><small>${DOW[x.getDay()]}</small><b>${x.getDate()}</b></button>`}).join('')}</div>`:'<div class="empty">Nu mai sunt ore libere în următoarele 3 săptămâni.</div>'}
+  ${st.day?`<h2>Ore libere ${esc(fd(st.day))}</h2><div class="slots">${sl.map(t=>{const f=T.capacity-occ(st.day,t);return `<button class="slot ${t===st.slot?'on':''}" data-t="${t}" aria-pressed="${t===st.slot}">${t}${T.capacity>1?`<small>${f===1?'1 loc':f+' locuri'}</small>`:''}</button>`}).join('')}</div>`:''}
+  <h2>Datele tale</h2><form class="card form" id="f"><label>Nume și prenume<input name="name" required autocomplete="name" value="${esc(me.name)}"></label><label>Telefon<input name="phone" type="tel" required autocomplete="tel" value="${esc(me.phone)}" placeholder="07xx xxx xxx"></label></form>
+  ${st.err?`<div class="err" role="alert">${esc(st.err)}</div>`:''}
+  <button class="btn" id="go" ${st.slot&&!st.sending?'':'disabled'}>${st.sending?'Se trimite…':st.slot?'Confirmă · '+esc(fd(st.day))+', '+st.slot:'Alege ziua și ora'}</button>`;
+  app.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{keep();st.day=b.dataset.d;st.slot='';st.err='';render()});
+  app.querySelectorAll('[data-t]').forEach(b=>b.onclick=()=>{keep();st.slot=b.dataset.t;st.err='';render()});
+  document.getElementById('go').onclick=book;
+}
+function keep(){const f=document.getElementById('f');if(f){me.name=f.elements['name'].value;me.phone=f.elements['phone'].value}}
+async function book(){
+  keep();const f=document.getElementById('f');if(!f.reportValidity())return;
+  try{localStorage.setItem('td.client',JSON.stringify(me))}catch(e){}
+  st.sending=true;st.err='';render();
+  const r=await SB.rpc('public_book',{p_slug:slug,p_name:me.name,p_phone:me.phone,p_date:st.day,p_time:st.slot});
+  st.sending=false;
+  if(r.error){st.err='Nu s-a putut trimite. Verifică internetul și încearcă din nou.';return render()}
+  if(r.data==='ok'){st.done={d:st.day,t:st.slot};return render()}
+  st.err=MSG[r.data]||'Nu s-a putut rezerva.';const b=await SB.rpc('public_busy',{p_slug:slug,p_from:from,p_to:to});if(!b.error)busy=b.data||[];render();
+}
+load();
+}
+</script>
+</body>
+</html>
